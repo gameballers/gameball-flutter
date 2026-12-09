@@ -41,10 +41,18 @@ class FakeSource implements GameballMessageSource {
   /// service must not invent one.
   String? rawJson;
 
+  /// When set, the next fetch waits on it, so a test can land that sync late.
+  Completer<GameballSyncResult>? gate;
+
   @override
   Future<GameballSyncResult> fetch(GameballAudience audience) async {
     fetchCount++;
     lastAudience = audience;
+    final waiting = gate;
+    if (waiting != null) {
+      gate = null;
+      return waiting.future;
+    }
     final error = throwOnFetch;
     if (error != null) throw error;
     return GameballSyncResult(
@@ -158,10 +166,17 @@ class FakeArtworkPrefetcher implements ArtworkPrefetcher {
   /// Every message offered for warming, in order.
   final List<String> requested = <String>[];
 
+  /// Message ids whose prefetch waits until completed, as a slow image host would.
+  final Map<String, Completer<void>> held = <String, Completer<void>>{};
+
   @override
   Future<bool> prefetch(GameballInAppMessage message) {
     requested.add(message.id);
     if (hanging.contains(message.id)) return Completer<bool>().future;
+    final gate = held[message.id];
+    if (gate != null) {
+      return gate.future.then((_) => !failing.contains(message.id));
+    }
     return Future<bool>.value(!failing.contains(message.id));
   }
 }
@@ -2776,6 +2791,132 @@ void main() {
       expect(h.presenter.shownMessageIds, isEmpty,
           reason: 'each sync replaces what may be shown; a campaign it left '
               'out was paused or archived');
+    });
+  });
+
+  group('re-sync after a widget context change', () {
+    const onX = GameballCustomEventTrigger('x');
+
+    test('a re-sync replaces the held messages without starting a session',
+        () async {
+      final h = build(campaigns: [campaign('a')]);
+      await h.service.start(customerId: 'c1');
+      h.presenter.dismiss();
+
+      h.source.campaigns = [campaign('b', trigger: onX), campaign('c')];
+      await h.service.resync();
+
+      expect(h.source.fetchCount, 2);
+      expect(h.presenter.shownMessageIds, ['msg_a'],
+          reason: 'no session starts, so the session-start message c does '
+              'not fire');
+
+      h.setNow(t0.add(const Duration(minutes: 1)));
+      h.service.onCustomEvent('x');
+      await pumpEventQueue();
+      expect(h.presenter.shownMessageIds, ['msg_a', 'msg_b']);
+    });
+
+    testWidgets('a message waiting for the screen still shows if the re-sync '
+        'offers it', (tester) async {
+      final h = build(campaigns: [campaign('a')]);
+      h.presenter.available = false;
+      await h.service.start(customerId: 'c1');
+
+      await h.service.resync();
+      h.presenter.available = true;
+      h.service.onHostWidgetClosed();
+
+      expect(h.presenter.shownMessageIds, ['msg_a']);
+    });
+
+    testWidgets('a message waiting for the screen is dropped if the re-sync '
+        'no longer offers it', (tester) async {
+      final h = build(campaigns: [campaign('a')]);
+      h.presenter.available = false;
+      await h.service.start(customerId: 'c1');
+
+      h.source.campaigns = <InAppMessageCampaign>[];
+      await h.service.resync();
+      h.presenter.available = true;
+      h.service.onHostWidgetClosed();
+
+      expect(h.presenter.shownMessageIds, isEmpty,
+          reason: 'the new context does not offer it');
+    });
+
+    test('a failed re-sync does not fall back to the old context\'s cache',
+        () async {
+      final h = build(campaigns: [campaign('a', trigger: onX)]);
+      h.source.rawJson = rawSync();
+      await h.service.start(customerId: 'c1');
+      await pumpEventQueue();
+
+      h.source.throwOnFetch = StateError('503');
+      await h.service.resync();
+      await pumpEventQueue();
+
+      expect((await h.cache.read('c1')).campaigns, isEmpty);
+      h.service.onCustomEvent('x');
+      await pumpEventQueue();
+      expect(h.presenter.shownMessageIds, isEmpty);
+    });
+
+    test('a re-sync keeps the display history', () async {
+      final h = build(campaigns: [campaign('a')]);
+      await h.service.start(customerId: 'c1');
+      h.presenter.dismiss();
+
+      await h.service.resync();
+      h.service.onAppPaused();
+      h.setNow(t0.add(const Duration(minutes: 5)));
+      h.service.onAppResumed();
+      await pumpEventQueue();
+
+      expect(h.presenter.shownMessageIds, ['msg_a'],
+          reason: 'a once-ever message stays shown once');
+    });
+
+    test('a sync that lands after a newer one is dropped', () async {
+      final h = build(campaigns: [campaign('fresh', trigger: onX)]);
+      final late = Completer<GameballSyncResult>();
+      h.source.gate = late;
+      final started = h.service.start(customerId: 'c1');
+
+      await h.service.resync();
+      late.complete(GameballSyncResult(
+          campaigns: [campaign('stale', trigger: onX, priority: 9)]));
+      await started;
+
+      h.service.onCustomEvent('x');
+      await pumpEventQueue();
+      expect(h.presenter.shownMessageIds, ['msg_fresh']);
+    });
+
+    test('an older sync\'s artwork landing after a re-sync does not hide the '
+        'new campaigns', () async {
+      final h = build(campaigns: [campaign('old', trigger: onX)]);
+      final release = Completer<void>();
+      h.prefetcher.held['msg_old'] = release;
+      final started = h.service.start(customerId: 'c1');
+      await pumpEventQueue();
+
+      h.source.campaigns = [campaign('fresh', trigger: onX)];
+      await h.service.resync();
+      release.complete();
+      await started;
+
+      h.service.onCustomEvent('x');
+      await pumpEventQueue();
+      expect(h.presenter.shownMessageIds, ['msg_fresh']);
+    });
+
+    test('a re-sync before start does nothing', () async {
+      final h = build();
+
+      await h.service.resync();
+
+      expect(h.source.fetchCount, 0);
     });
   });
 }

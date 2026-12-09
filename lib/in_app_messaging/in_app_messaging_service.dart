@@ -266,6 +266,9 @@ class InAppMessagingService {
   /// be played.
   final Set<CampaignKey> _playedSinceSync = <CampaignKey>{};
 
+  /// Counts syncs, so one that lands after a newer one started is dropped.
+  int _syncGeneration = 0;
+
   /// Minimum gap between any two displays, as the last sync reported it.
   Duration _cooldown = defaultDisplayCooldown;
 
@@ -570,13 +573,42 @@ class InAppMessagingService {
       unawaited(_analytics.load());
     }
 
-    var synced = false;
+    await _sync(audience, persisted);
+
+    _evaluate(const GameballSessionStartOccurrence());
+  }
+
+  /// Syncs again for a new widget context: drops what the old one held and cached, keeps history and the waiting message, starts no session.
+  Future<void> resync() async {
+    final audience = _audience;
+    if (audience == null) return;
+    iamLog('widget context changed; syncing again');
+    _campaigns = const <InAppMessageCampaign>[];
+    _artworkReady = const <CampaignKey>{};
+    _declarePersonalisationNeeds();
+    unawaited(_cache.clear());
+    await _sync(audience);
+  }
+
+  /// Fetches and holds the campaigns for [audience], falling back to [persisted] when the request fails, then warms them.
+  Future<void> _sync(GameballAudience audience,
+      [Future<GameballSyncResult?>? persisted]) async {
+    final generation = ++_syncGeneration;
+    GameballSyncResult? result;
     try {
-      final result = await _source.fetch(audience);
+      result = await _source.fetch(audience);
+    } catch (error) {
+      iamLog('sync failed ($error)');
+    }
+
+    final cached = await persisted;
+    // A newer sync started meanwhile, for a newer context or session; its answer wins
+    if (generation != _syncGeneration) return;
+
+    if (result != null) {
       _campaigns = result.campaigns;
       _cooldown = result.cooldown;
       _quietHours = result.quietHours;
-      synced = true;
       _campaignsUnconfirmed = false;
       // The server has rechecked every game it sent, played or not, so the
       // ones held back since the last sync are its call again.
@@ -588,12 +620,7 @@ class InAppMessagingService {
       if (raw != null && audience is CustomerAudience) {
         unawaited(_cache.write(audience.customerId, raw));
       }
-    } catch (error) {
-      iamLog('sync failed ($error)');
-    }
-
-    final cached = await persisted;
-    if (!synced) {
+    } else {
       // Whatever is held from here on — the cache, or the last session's set
       // when this one's sync failed — was not confirmed by this session's
       // sync. Messages may still show from it; games may not.
@@ -612,9 +639,8 @@ class InAppMessagingService {
     }
 
     await _prefetchArtwork();
+    if (generation != _syncGeneration) return;
     _declarePersonalisationNeeds();
-
-    _evaluate(const GameballSessionStartOccurrence());
   }
 
   /// Tells the variable source which tokens the held campaigns actually use.
@@ -656,9 +682,12 @@ class InAppMessagingService {
     }
 
     final startedAt = _clock();
+    final generation = _syncGeneration;
     // Concurrent: these are independent downloads, and the slowest one is the
     // honest cost of the set.
     final ready = await Future.wait(campaigns.map(_isArtworkReady));
+    // A newer sync started while the images loaded; these results belong to campaigns that are gone
+    if (generation != _syncGeneration) return;
 
     _artworkReady = <CampaignKey>{
       for (var i = 0; i < campaigns.length; i++)

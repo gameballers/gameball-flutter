@@ -12,6 +12,7 @@ import 'package:gameball_sdk/in_app_messaging/source/message_source.dart';
 import 'package:gameball_sdk/in_app_messaging/source/stub_message_source.dart';
 import 'package:gameball_sdk/models/requests/event.dart';
 import 'package:gameball_sdk/models/requests/gameball_config.dart';
+import 'package:gameball_sdk/models/requests/initialize_customer_request.dart';
 import 'package:gameball_sdk/models/requests/widget_context.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -57,6 +58,20 @@ class _OneCampaign implements GameballMessageSource {
   @override
   Future<GameballSyncResult> fetch(GameballAudience audience) async =>
       parseSyncResponse(raw);
+}
+
+/// Serves one hand-written payload and counts the syncs.
+class _CountingSource implements GameballMessageSource {
+  _CountingSource(this.raw);
+
+  final String raw;
+  int fetches = 0;
+
+  @override
+  Future<GameballSyncResult> fetch(GameballAudience audience) async {
+    fetches++;
+    return parseSyncResponse(raw);
+  }
 }
 
 /// Drives the whole module through its real collaborators — the stub source,
@@ -496,18 +511,12 @@ void main() {
       return opening.substring(opening.indexOf('https://'));
     }
 
-    /// The `context` query parameter of [url] as the widget reads it, or null.
-    String? contextOf(String url) {
-      final match = RegExp(r'[?&]context=([^&#]*)').firstMatch(url);
-      return match == null ? null : Uri.decodeComponent(match[1]!);
-    }
-
     testWidgets('a game opens with the widget context from the messaging options',
         (tester) async {
       final url = await openedGameUrl(tester,
           widgetContext: WidgetContextBuilder().add('branch', 'B2').build());
 
-      expect(contextOf(url), '{"branch":"B2"}');
+      expect(_contextOf(url), '{"branch":"B2"}');
     });
 
     testWidgets('the widget context is encoded once, so the widget reads back the same JSON',
@@ -521,14 +530,14 @@ void main() {
             .build(),
       );
 
-      expect(contextOf(url), json);
+      expect(_contextOf(url), json);
       // Pinned to encodeComponent, so a space is %20 and never +
       expect(url, contains('context=${Uri.encodeComponent(json)}'));
     });
 
     testWidgets('a game without a widget context has no context parameter',
         (tester) async {
-      expect(contextOf(await openedGameUrl(tester)), isNull);
+      expect(_contextOf(await openedGameUrl(tester)), isNull);
     });
   });
 
@@ -574,7 +583,101 @@ void main() {
         Uri.encodeComponent('{"branch":"B2"}'),
       ]);
     });
+
+    /// A wheel on the `spin` event, with no floor between displays.
+    const gameOnSpin = '''
+{
+  "cooldownSeconds": 0,
+  "messages": [
+    {
+      "campaignType": 2, "campaignId": 0, "variationId": 0, "dispatchId": null,
+      "name": "Spin the Wheel", "priority": 0, "messageType": 2,
+      "trigger": { "type": "event", "name": "spin", "repeatable": true },
+      "content": null, "locale": null, "localeCode": null,
+      "expiresAt": null, "isTest": false,
+      "gameCampaignId": 9645, "gameCampaignType": "wheel"
+    }
+  ]
+}
+''';
+
+    /// Pumps a host and opts in with [widgetContext], against [source].
+    Future<GlobalKey<NavigatorState>> startWith(WidgetTester tester,
+        _CountingSource source, WidgetContext? widgetContext) async {
+      GameballApp.debugMessageSource = source;
+      app().init(GameballConfigBuilder().apiKey('test-key').lang('en').build());
+      final key = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(MaterialApp(
+        navigatorKey: key,
+        home: const Scaffold(body: Text('host screen')),
+      ));
+      app().startInAppMessaging(
+          customerId: 'alice', navigatorKey: key, widgetContext: widgetContext);
+      await tester.idle();
+      return key;
+    }
+
+    /// Sends `spin`; guarded because the test client answers the event with a 400.
+    Future<void> spin(WidgetTester tester) async {
+      await runZonedGuarded(() async {
+        app().sendEvent(
+            EventBuilder().customerId('alice').eventName('spin').build(),
+            (_, __) {});
+        await tester.idle();
+      }, (_, __) {});
+    }
+
+    testWidgets('a new widget context syncs again, reaches the next game and '
+        'survives a customer change', (tester) async {
+      final source = _CountingSource(gameOnSpin);
+      final lines = <String>[];
+      final original = debugPrint;
+      debugPrint =
+          (String? message, {int? wrapWidth}) => lines.add(message ?? '');
+      try {
+        await startWith(tester, source, branch('B1'));
+
+        app().setInAppMessagingWidgetContext(branch('B2'));
+        await tester.idle();
+        expect(source.fetches, 2);
+        // Composed and logged without drawing a frame, so no WebView mounts
+        await spin(tester);
+
+        await runZonedGuarded(() async {
+          app().initializeCustomer(
+              InitializeCustomerRequestBuilder().customerId('carol').build(),
+              (_, __) {});
+          await tester.idle();
+        }, (_, __) {});
+        await spin(tester);
+        app().stopInAppMessaging();
+      } finally {
+        debugPrint = original;
+      }
+
+      final opened = lines
+          .where((l) => l.contains('opening widget'))
+          .map(_contextOf)
+          .toList();
+      expect(opened, ['{"branch":"B2"}', '{"branch":"B2"}']);
+    });
+
+    testWidgets('the same widget context again does not sync', (tester) async {
+      final source = _CountingSource(gameOnSpin);
+      await startWith(tester, source, branch('B1'));
+
+      app().setInAppMessagingWidgetContext(branch('B1'));
+      await tester.idle();
+
+      expect(source.fetches, 1);
+    });
   });
+}
+
+/// The `context` query parameter of [url] as the widget reads it, or null.
+String? _contextOf(String url) {
+  final match = RegExp(r'[?&]context=([^&#]*)').firstMatch(url);
+  return match == null ? null : Uri.decodeComponent(match[1]!);
 }
 
 /// The stub's cart campaign listens for `add_to_cart` and filters on `productId`.

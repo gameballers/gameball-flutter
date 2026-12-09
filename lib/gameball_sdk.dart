@@ -426,6 +426,7 @@ class GameballApp extends StatelessWidget {
   /// [stopInAppMessaging] first.
   ///
   /// [widgetContext] is the widget context messages are synced for and the games they open get; without one, items targeted at a context are hidden.
+  /// Change it later with [setInAppMessagingWidgetContext].
   ///
   /// Calling this again with a different [customerId] refetches campaigns and
   /// resets frequency caps. Calling it with the same one does nothing.
@@ -622,6 +623,20 @@ class GameballApp extends StatelessWidget {
   ///
   /// Call on logout. Safe to call when it was never started.
   void stopInAppMessaging() => _inAppMessaging?.stop();
+
+  /// Changes the widget context and syncs messages again for it, e.g. when the customer picks another branch; ignored until [startInAppMessaging].
+  void setInAppMessagingWidgetContext(WidgetContext? widgetContext) {
+    final service = _inAppMessaging;
+    if (service == null || !service.isStarted) {
+      iamLog('setInAppMessagingWidgetContext was called before '
+          'startInAppMessaging; ignoring it');
+      return;
+    }
+    // Apps may set it on every screen; the same context needs no new sync
+    if (_inAppMessagingWidgetContext?.toJson() == widgetContext?.toJson()) return;
+    _inAppMessagingWidgetContext = widgetContext;
+    unawaited(service.resync());
+  }
 
   /// Forwards a foreground resume to in-app messaging. Called by the lifecycle
   /// observer; guarded so a host that never opted in is unaffected.
