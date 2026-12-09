@@ -40,6 +40,7 @@ import 'models/requests/event.dart';
 import 'models/requests/initialize_customer_request.dart';
 import 'models/requests/show_profile_request.dart';
 import 'models/requests/gameball_config.dart';
+import 'models/requests/widget_context.dart';
 import 'network/models/callbacks.dart';
 import 'models/enums/push_engagement_type.dart';
 import 'network/request_calls/report_push_engagement_request.dart';
@@ -87,6 +88,9 @@ class GameballApp extends StatelessWidget {
   /// buffer is built once, while `startInAppMessaging` may later run for a
   /// different customer — a closure would keep sending under the first identity.
   static String? _inAppMessagingCustomerId;
+
+  /// The widget context in-app messaging runs with, read when a game opens so a later change reaches the next one.
+  static WidgetContext? _inAppMessagingWidgetContext;
 
   /// Registered on first [startInAppMessaging] so warm resumes begin new
   /// sessions. Null for any client that never opts in.
@@ -421,6 +425,8 @@ class GameballApp extends StatelessWidget {
   /// Takes effect when messaging first starts. To change it later, call
   /// [stopInAppMessaging] first.
   ///
+  /// [widgetContext] is the widget context for games a message opens; without one, items targeted at a context are hidden.
+  ///
   /// Calling this again with a different [customerId] refetches campaigns and
   /// resets frequency caps. Calling it with the same one does nothing.
   void startInAppMessaging({
@@ -430,6 +436,7 @@ class GameballApp extends StatelessWidget {
     GameballOnAction? onAction,
     GameballOnNavigate? onNavigate,
     GameballOnGameEvent? onGameEvent,
+    WidgetContext? widgetContext,
     Duration sessionTimeout = defaultSessionTimeout,
   }) {
     if (isNullOrEmpty(_apiKey)) {
@@ -450,6 +457,7 @@ class GameballApp extends StatelessWidget {
     // Read by the analytics sender on every batch rather than captured once, so a
     // later start() for a different customer attributes events correctly.
     _inAppMessagingCustomerId = customerId;
+    _inAppMessagingWidgetContext = widgetContext;
 
     if (_inAppMessaging != null && sessionTimeout != _inAppMessaging!.sessionTimeout) {
       iamLog('sessionTimeout ignored: messaging is already running with '
@@ -1033,8 +1041,8 @@ class GameballApp extends StatelessWidget {
   /// depends on.
   ///
   /// The campaign supplies only [openDetail]. Everything identifying — api key,
-  /// customer, locale, platform, session token — comes from SDK state, which is
-  /// why the campaign payload never carries a URL.
+  /// customer, locale, platform, session token, widget context — comes from SDK
+  /// state, which is why the campaign payload never carries a URL.
   ///
   /// Navigation is hidden: the message is a card showing one reward campaign,
   /// not the profile, so the widget's own chrome would offer a way out of the
@@ -1045,6 +1053,7 @@ class GameballApp extends StatelessWidget {
           .customerId(_inAppMessagingCustomerId)
           .openDetail(openDetail)
           .hideNavigation(true)
+          .widgetContext(_inAppMessagingWidgetContext)
           .build(),
       handleLanguage(_lang, _customerPreferredLanguage),
     );

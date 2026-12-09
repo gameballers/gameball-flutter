@@ -12,6 +12,7 @@ import 'package:gameball_sdk/in_app_messaging/source/message_source.dart';
 import 'package:gameball_sdk/in_app_messaging/source/stub_message_source.dart';
 import 'package:gameball_sdk/models/requests/event.dart';
 import 'package:gameball_sdk/models/requests/gameball_config.dart';
+import 'package:gameball_sdk/models/requests/widget_context.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Reports every message's artwork as loaded.
@@ -459,6 +460,72 @@ void main() {
       expect(lines.where((l) => l.contains('secret-api-key')), isEmpty,
           reason: 'a debug log ends up in tickets and screenshots');
       expect(lines.where((l) => l.contains('secret-session-token')), isEmpty);
+    });
+
+    /// The url the wheel opens with, as the module logs it.
+    Future<String> openedGameUrl(WidgetTester tester,
+        {WidgetContext? widgetContext}) async {
+      GameballApp.debugMessageSource = _OneCampaign(wheel);
+      app().init(GameballConfigBuilder().apiKey('test-key').lang('en').build());
+      final key = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(MaterialApp(
+        navigatorKey: key,
+        home: const Scaffold(body: Text('host screen')),
+      ));
+
+      final lines = <String>[];
+      final original = debugPrint;
+      debugPrint =
+          (String? message, {int? wrapWidth}) => lines.add(message ?? '');
+      try {
+        app().startInAppMessaging(
+          customerId: 'customer-1',
+          navigatorKey: key,
+          widgetContext: widgetContext,
+        );
+        // Composed and logged without drawing a frame, as in the test above
+        await tester.idle();
+        app().stopInAppMessaging();
+      } finally {
+        debugPrint = original;
+      }
+      final opening = lines.singleWhere((l) => l.contains('opening widget'));
+      return opening.substring(opening.indexOf('https://'));
+    }
+
+    /// The `context` query parameter of [url] as the widget reads it, or null.
+    String? contextOf(String url) {
+      final match = RegExp(r'[?&]context=([^&#]*)').firstMatch(url);
+      return match == null ? null : Uri.decodeComponent(match[1]!);
+    }
+
+    testWidgets('a game opens with the widget context from the messaging options',
+        (tester) async {
+      final url = await openedGameUrl(tester,
+          widgetContext: WidgetContextBuilder().add('branch', 'B2').build());
+
+      expect(contextOf(url), '{"branch":"B2"}');
+    });
+
+    testWidgets('the widget context is encoded once, so the widget reads back the same JSON',
+        (tester) async {
+      const json = '{"brand":"Café & Co","branch":"B1"}';
+      final url = await openedGameUrl(
+        tester,
+        widgetContext: WidgetContextBuilder()
+            .add('brand', 'Café & Co')
+            .add('branch', 'B1')
+            .build(),
+      );
+
+      expect(contextOf(url), json);
+      // Pinned to encodeComponent, so a space is %20 and never +
+      expect(url, contains('context=${Uri.encodeComponent(json)}'));
+    });
+
+    testWidgets('a game without a widget context has no context parameter',
+        (tester) async {
+      expect(contextOf(await openedGameUrl(tester)), isNull);
     });
   });
 }
