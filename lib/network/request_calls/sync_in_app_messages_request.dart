@@ -25,6 +25,7 @@ import '../utils/header_generator.dart';
 ///   - `apiKey`: The API key for authentication.
 ///   - `customApiPrefix`: Optional custom API base URL.
 ///   - `sessionToken`: Optional Session Token, sent when the integration has one.
+///   - `widgetContext`: Optional widget context as JSON, sent as the `x-gb-context` header.
 Future<String?> syncInAppMessagesRequest({
   required String customerId,
   required int platform,
@@ -34,6 +35,7 @@ Future<String?> syncInAppMessagesRequest({
   required String apiKey,
   String? customApiPrefix,
   String? sessionToken,
+  String? widgetContext,
 }) async {
   try {
     final apiBaseUrl = customApiPrefix ?? baseUrl;
@@ -51,7 +53,12 @@ Future<String?> syncInAppMessagesRequest({
 
     final response = await http.post(
       url,
-      headers: getRequestHeaders(apiKey, locale, sessionToken: sessionToken),
+      headers: <String, String>{
+        ...getRequestHeaders(apiKey, locale, sessionToken: sessionToken),
+        // Percent-encoded like the widget's encodeURIComponent, which is how the backend reads it
+        if (widgetContext != null)
+          'x-gb-context': Uri.encodeComponent(widgetContext),
+      },
       body: jsonEncode(<String, dynamic>{
         'customerId': customerId,
         'platform': platform,

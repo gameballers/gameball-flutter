@@ -9,6 +9,7 @@ Future<String?> sync({
   int status = 200,
   String body = '{"cooldownSeconds":30,"messages":[]}',
   int platform = 2,
+  String? widgetContext,
   void Function(http.Request request)? inspect,
 }) async {
   return http.runWithClient(
@@ -19,6 +20,7 @@ Future<String?> sync({
       appVersion: '1.0.0',
       sdkVersion: '3.3.0',
       apiKey: 'key',
+      widgetContext: widgetContext,
     ),
     () => MockClient((request) async {
       inspect?.call(request);
@@ -69,6 +71,24 @@ void main() {
       expect(headers!['ApiKey'], 'key');
       expect(headers!['Lang'], 'en');
       expect(headers!['x-gb-agent'], startsWith('GB/flutter/'));
+    });
+
+    test('the widget context goes in the x-gb-context header, percent-encoded once',
+        () async {
+      const json = '{"branch":"Café Zamalek & Co","city":"القاهرة"}';
+      Map<String, String>? headers;
+      await sync(widgetContext: json, inspect: (r) => headers = r.headers);
+
+      // Pinned to encodeComponent, so a space is %20 and never +
+      expect(headers!['x-gb-context'], Uri.encodeComponent(json));
+      expect(Uri.decodeComponent(headers!['x-gb-context']!), json);
+    });
+
+    test('no widget context sends no header', () async {
+      Map<String, String>? headers;
+      await sync(inspect: (r) => headers = r.headers);
+
+      expect(headers!.containsKey('x-gb-context'), isFalse);
     });
   });
 

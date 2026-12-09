@@ -13,6 +13,9 @@ import 'package:gameball_sdk/in_app_messaging/source/stub_message_source.dart';
 import 'package:gameball_sdk/models/requests/event.dart';
 import 'package:gameball_sdk/models/requests/gameball_config.dart';
 import 'package:gameball_sdk/models/requests/widget_context.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Reports every message's artwork as loaded.
@@ -526,6 +529,50 @@ void main() {
     testWidgets('a game without a widget context has no context parameter',
         (tester) async {
       expect(contextOf(await openedGameUrl(tester)), isNull);
+    });
+  });
+
+  group('the widget context', () {
+    WidgetContext branch(String name) =>
+        WidgetContextBuilder().add('branch', name).build();
+
+    testWidgets('the widget context is read at every sync', (tester) async {
+      // The real sync request, answered here, so the header it sends is visible
+      GameballApp.debugMessageSource = null;
+      // The sync reads the app version first, and a widget test has no platform to answer
+      PackageInfo.setMockInitialValues(
+        appName: 'host',
+        packageName: 'com.example.host',
+        version: '1.0.0',
+        buildNumber: '1',
+        buildSignature: '',
+      );
+      final sent = <String?>[];
+      await http.runWithClient(() async {
+        app().init(GameballConfigBuilder().apiKey('test-key').lang('en').build());
+        final key = GlobalKey<NavigatorState>();
+        await tester.pumpWidget(MaterialApp(
+          navigatorKey: key,
+          home: const Scaffold(body: Text('host screen')),
+        ));
+
+        app().startInAppMessaging(
+            customerId: 'alice', navigatorKey: key, widgetContext: branch('B1'));
+        await tester.pumpAndSettle();
+        app().startInAppMessaging(
+            customerId: 'bob', navigatorKey: key, widgetContext: branch('B2'));
+        await tester.pumpAndSettle();
+      }, () => MockClient((request) async {
+        if (request.url.path.endsWith('/inapp-messages/sync')) {
+          sent.add(request.headers['x-gb-context']);
+        }
+        return http.Response('{"cooldownSeconds":30,"messages":[]}', 200);
+      }));
+
+      expect(sent, [
+        Uri.encodeComponent('{"branch":"B1"}'),
+        Uri.encodeComponent('{"branch":"B2"}'),
+      ]);
     });
   });
 }

@@ -89,7 +89,7 @@ class GameballApp extends StatelessWidget {
   /// different customer — a closure would keep sending under the first identity.
   static String? _inAppMessagingCustomerId;
 
-  /// The widget context in-app messaging runs with, read when a game opens so a later change reaches the next one.
+  /// The widget context in-app messaging runs with, read at every sync and game open so a later change reaches the next one.
   static WidgetContext? _inAppMessagingWidgetContext;
 
   /// Registered on first [startInAppMessaging] so warm resumes begin new
@@ -425,7 +425,7 @@ class GameballApp extends StatelessWidget {
   /// Takes effect when messaging first starts. To change it later, call
   /// [stopInAppMessaging] first.
   ///
-  /// [widgetContext] is the widget context for games a message opens; without one, items targeted at a context are hidden.
+  /// [widgetContext] is the widget context messages are synced for and the games they open get; without one, items targeted at a context are hidden.
   ///
   /// Calling this again with a different [customerId] refetches campaigns and
   /// resets frequency caps. Calling it with the same one does nothing.
@@ -554,6 +554,7 @@ class GameballApp extends StatelessWidget {
       apiKey: _apiKey,
       customApiPrefix: _apiPrefix,
       sessionToken: _sessionToken,
+      widgetContext: _inAppMessagingWidgetContext?.toJson(),
     );
   }
 
