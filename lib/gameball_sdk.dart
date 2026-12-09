@@ -429,7 +429,8 @@ class GameballApp extends StatelessWidget {
   /// Change it later with [setInAppMessagingWidgetContext].
   ///
   /// Calling this again with a different [customerId] refetches campaigns and
-  /// resets frequency caps. Calling it with the same one does nothing.
+  /// resets frequency caps. Calling it with the same one keeps the session, and
+  /// syncs again only when [widgetContext] changed.
   void startInAppMessaging({
     required String customerId,
     required GlobalKey<NavigatorState> navigatorKey,
@@ -455,6 +456,10 @@ class GameballApp extends StatelessWidget {
       _inAppMessaging = null;
     }
     _inAppMessagingNavigatorKey = navigatorKey;
+    // The same customer keeps its session and gets no sync, so a changed context syncs below, as in setInAppMessagingWidgetContext
+    final widgetContextChanged = _inAppMessaging?.isStarted == true &&
+        _inAppMessagingCustomerId == customerId &&
+        _inAppMessagingWidgetContext?.toJson() != widgetContext?.toJson();
     // Read by the analytics sender on every batch rather than captured once, so a
     // later start() for a different customer attributes events correctly.
     _inAppMessagingCustomerId = customerId;
@@ -507,6 +512,7 @@ class GameballApp extends StatelessWidget {
       onAction: onAction,
       onGameEvent: onGameEvent,
     );
+    if (widgetContextChanged) unawaited(service.resync());
   }
 
   /// Ships one batch of in-app message analytics events.

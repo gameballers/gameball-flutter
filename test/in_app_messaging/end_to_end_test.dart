@@ -671,6 +671,22 @@ void main() {
 
       expect(source.fetches, 1);
     });
+
+    testWidgets('starting again for the same customer syncs again only when '
+        'the widget context changed', (tester) async {
+      final source = _CountingSource(gameOnSpin);
+      final key = await startWith(tester, source, branch('B1'));
+
+      app().startInAppMessaging(
+          customerId: 'alice', navigatorKey: key, widgetContext: branch('B2'));
+      await tester.idle();
+      expect(source.fetches, 2);
+
+      app().startInAppMessaging(
+          customerId: 'alice', navigatorKey: key, widgetContext: branch('B2'));
+      await tester.idle();
+      expect(source.fetches, 2);
+    });
   });
 }
 
