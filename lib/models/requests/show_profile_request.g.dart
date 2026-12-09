@@ -17,4 +17,5 @@ Map<String, dynamic> _$ShowProfileRequestToJson(ShowProfileRequest instance) =>
       'mobile': instance.mobile,
       'email': instance.email,
       'lang': instance.lang,
+      'widgetContext': instance.widgetContext,
     };

@@ -1,5 +1,7 @@
 import 'package:json_annotation/json_annotation.dart';
 
+import 'widget_context.dart';
+
 part 'show_profile_request.g.dart';
 
 /// Represents the parameters for showing the Gameball profile.
@@ -46,6 +48,10 @@ class ShowProfileRequest {
   @JsonKey(name: "lang")
   final String? lang;
 
+  /// The widget context for this presentation only; without one, items targeted at a context are hidden.
+  @JsonKey(name: "widgetContext")
+  final WidgetContext? widgetContext;
+
   /// Optional handler for links tagged gbExternalBrowser=true. When provided, the link is
   /// delegated to this callback instead of being opened by the SDK in the system browser.
   @JsonKey(includeToJson: false, includeFromJson: false)
@@ -69,6 +75,7 @@ class ShowProfileRequest {
     this.mobile,
     this.email,
     this.lang,
+    this.widgetContext,
     this.externalLinkCallback,
     this.widgetEventCallback,
   });
@@ -106,6 +113,7 @@ class ShowProfileRequestBuilder {
   String? _mobile;
   String? _email;
   String? _lang;
+  WidgetContext? _widgetContext;
   void Function(String url)? _externalLinkCallback;
   void Function(Map<String, dynamic>? event, Exception? error)? _widgetEventCallback;
 
@@ -164,6 +172,12 @@ class ShowProfileRequestBuilder {
     return this;
   }
 
+  /// Set the widget context for this presentation only; without one, items targeted at a context are hidden.
+  ShowProfileRequestBuilder widgetContext(WidgetContext? widgetContext) {
+    _widgetContext = widgetContext;
+    return this;
+  }
+
   /// Set the optional handler for links tagged gbExternalBrowser=true.
   ShowProfileRequestBuilder externalLinkCallback(void Function(String url)? externalLinkCallback) {
     _externalLinkCallback = externalLinkCallback;
@@ -189,6 +203,7 @@ class ShowProfileRequestBuilder {
       mobile: _mobile,
       email: _email,
       lang: _lang,
+      widgetContext: _widgetContext,
       externalLinkCallback: _externalLinkCallback,
       widgetEventCallback: _widgetEventCallback,
     );

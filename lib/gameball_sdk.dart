@@ -1115,6 +1115,11 @@ class GameballApp extends StatelessWidget {
       widgetUrl += '&sessionToken=${Uri.encodeComponent(_sessionToken!)}';
     }
 
+    final widgetContext = request.widgetContext?.toJson();
+    if (widgetContext != null) {
+      widgetUrl += '&context=${Uri.encodeComponent(widgetContext)}';
+    }
+
     return widgetUrl;
   }
 
