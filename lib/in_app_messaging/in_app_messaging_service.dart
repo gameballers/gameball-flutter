@@ -269,6 +269,9 @@ class InAppMessagingService {
   /// Counts syncs, so one that lands after a newer one started is dropped.
   int _syncGeneration = 0;
 
+  /// A session began and no sync has evaluated its start yet; a re-sync that overtakes the session's sync evaluates it instead.
+  bool _sessionStartPending = false;
+
   /// Minimum gap between any two displays, as the last sync reported it.
   Duration _cooldown = defaultDisplayCooldown;
 
@@ -573,9 +576,8 @@ class InAppMessagingService {
       unawaited(_analytics.load());
     }
 
+    _sessionStartPending = true;
     await _sync(audience, persisted);
-
-    _evaluate(const GameballSessionStartOccurrence());
   }
 
   /// Syncs again for a new widget context: drops what the old one held and cached, keeps history and the waiting message, starts no session.
@@ -590,7 +592,7 @@ class InAppMessagingService {
     await _sync(audience);
   }
 
-  /// Fetches and holds the campaigns for [audience], falling back to [persisted] when the request fails, then warms them.
+  /// Fetches and holds the campaigns for [audience], falling back to [persisted] when the request fails, then warms them and evaluates a pending session start.
   Future<void> _sync(GameballAudience audience,
       [Future<GameballSyncResult?>? persisted]) async {
     final generation = ++_syncGeneration;
@@ -641,6 +643,12 @@ class InAppMessagingService {
     await _prefetchArtwork();
     if (generation != _syncGeneration) return;
     _declarePersonalisationNeeds();
+
+    // Overtaken syncs returned above, so the newest answer judges a session start still pending
+    if (_sessionStartPending) {
+      _sessionStartPending = false;
+      _evaluate(const GameballSessionStartOccurrence());
+    }
   }
 
   /// Tells the variable source which tokens the held campaigns actually use.

@@ -2911,6 +2911,26 @@ void main() {
       expect(h.presenter.shownMessageIds, ['msg_fresh']);
     });
 
+    test('a re-sync that overtakes the session\'s sync evaluates session start '
+        'on its answer', () async {
+      final h = build();
+      final sessionSync = Completer<GameballSyncResult>();
+      h.source.gate = sessionSync;
+      final started = h.service.start(customerId: 'c1');
+
+      final reSync = Completer<GameballSyncResult>();
+      h.source.gate = reSync;
+      final resynced = h.service.resync();
+      sessionSync.complete(GameballSyncResult(campaigns: [campaign('old')]));
+      await started;
+      expect(h.presenter.shownMessageIds, isEmpty,
+          reason: 'the overtaken answer is dropped');
+
+      reSync.complete(GameballSyncResult(campaigns: [campaign('new')]));
+      await resynced;
+      expect(h.presenter.shownMessageIds, ['msg_new']);
+    });
+
     test('a re-sync before start does nothing', () async {
       final h = build();
 
