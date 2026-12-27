@@ -10,6 +10,8 @@ import 'package:gameball_sdk/models/requests/show_profile_request.dart';
 import 'package:gameball_sdk/models/requests/gameball_config.dart';
 import 'package:gameball_sdk/models/enums/push_provider.dart';
 
+import 'widget_context_page.dart';
+
 // In-app messaging (v4.0.0+) draws messages through your app's navigator, so the
 // same key is passed to MaterialApp and to startInAppMessaging.
 final navigatorKey = GlobalKey<NavigatorState>();
@@ -266,6 +268,14 @@ class _MyHomePageState extends State<MyHomePage> {
         // Here we take the value from the MyHomePage object that was created by
         // the App.build method, and use it to set our appbar title.
         title: Text(widget.title),
+        actions: [
+          // Widget context (v4.2.0+): try showProfile and in-app messaging with a context
+          TextButton(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => WidgetContextPage(navigatorKey: navigatorKey))),
+            child: const Text('Widget context'),
+          ),
+        ],
       ),
       body: Center(
         // Center is a layout widget. It takes a single child and positions it
